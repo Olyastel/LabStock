@@ -1,0 +1,13 @@
+.env
+__pycache__/
+*.pyc
+verification/
+test-results/
+backups/
+docs/evidence/
+data/
+*.log
+*.zip
+*.pdf
+*.docx
+для_преподавателя/

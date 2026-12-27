@@ -1,0 +1,44 @@
+services:
+  api:
+    build: ./app
+    environment:
+      DATA_FILE: /data/labstock.json
+      REPORT_TIMEZONE: ${REPORT_TIMEZONE:-Europe/Moscow}
+      MAX_QUANTITY: ${MAX_QUANTITY:-1000000000}
+    volumes:
+      - labstock-data:/data
+    networks:
+      - labstock-net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+
+  web:
+    build: ./nginx
+    ports:
+      - "${WEB_BIND:-0.0.0.0}:${WEB_PORT:-8085}:80"
+    environment:
+      API_UPSTREAM: ${API_UPSTREAM:-api:8000}
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - labstock-net
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+
+networks:
+  labstock-net:
+    driver: bridge
+
+volumes:
+  labstock-data:

@@ -1,0 +1,55 @@
+{
+  "version": 2,
+  "items": [
+    {
+      "id": 1,
+      "name": "Перчатки нитриловые",
+      "unit": "уп.",
+      "minimum_ticks": 5000
+    },
+    {
+      "id": 2,
+      "name": "Спирт лабораторный",
+      "unit": "мл",
+      "minimum_ticks": 0
+    }
+  ],
+  "operations": [
+    {
+      "id": "7914feed-e875-475e-842c-6a91870b04ba",
+      "item_id": 1,
+      "timestamp": "2026-12-24T09:22:45.682285+00:00",
+      "kind": "receipt",
+      "quantity_ticks": 12000,
+      "basis": "Центральный склад",
+      "comment": "Плановая поставка"
+    },
+    {
+      "id": "c2e5d711-d495-453b-8250-fe92554edb34",
+      "item_id": 1,
+      "timestamp": "2026-12-24T09:23:52.482337+00:00",
+      "kind": "issue",
+      "quantity_ticks": 8000,
+      "basis": "Отдел контроля качества",
+      "comment": "Подготовка рабочих мест"
+    },
+    {
+      "id": "c97ed457-a820-444f-8443-80e57ca8c433",
+      "item_id": 1,
+      "timestamp": "2026-12-24T09:31:33.029509+00:00",
+      "kind": "receipt",
+      "quantity_ticks": 1000,
+      "basis": "Центральный склад",
+      "comment": "Допоставка"
+    },
+    {
+      "id": "4b416fb3-eea1-49f5-b52e-428fae0c6d4c",
+      "item_id": 1,
+      "timestamp": "2026-12-24T09:48:15.027158+00:00",
+      "kind": "issue",
+      "quantity_ticks": 4000,
+      "basis": "Смена № 2",
+      "comment": "Выдача на смену"
+    }
+  ]
+}

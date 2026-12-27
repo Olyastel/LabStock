@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LabStock — учёт материалов</title>
+<style>
+:root{font:16px system-ui,sans-serif;color:#172033;background:#f4f6fa}*{box-sizing:border-box}body{max-width:1160px;margin:32px auto;padding:0 20px}h1{margin-bottom:4px}h2{font-size:21px;margin-top:0}.hint{color:#566177}section{background:white;border:1px solid #dfe5ef;border-radius:12px;padding:22px;margin:20px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}form{display:flex;flex-wrap:wrap;gap:12px;align-items:end}label{display:flex;flex-direction:column;gap:6px;flex:1 1 180px}input,select,button{font:inherit;padding:10px;border:1px solid #bac5d7;border-radius:6px;min-width:0}button{background:#2457c5;color:white;border:0;cursor:pointer}button:disabled{opacity:.55;cursor:wait}.secondary{background:#e8edf7;color:#172033}.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;margin:15px 0}th,td{text-align:left;padding:12px;border-bottom:1px solid #e1e6ed}th{font-size:14px;color:#566177}.low{background:#fff5e4}.badge{color:#8a4300;font-weight:600}.message{min-height:26px;margin:12px 0;white-space:pre-wrap}.error{color:#aa2020}.success{color:#176132}.metrics{display:flex;flex-wrap:wrap;gap:16px;margin:18px 0}.metric{background:#f0f4fb;padding:14px;border-radius:8px;min-width:155px}.metric strong{display:block;font-size:23px;margin-top:4px}caption{text-align:left;font-weight:600}.status{font-size:14px} @media print{body{background:white;max-width:none}body>header,body>section:not(#report-section),#report-form,#download-report{display:none}section{border:0}.scroll{overflow:visible}}
+</style>
+</head>
+<body>
+<header><h1>LabStock</h1><p class="hint">Материалы лаборатории · поступления, выдачи и контроль запасов</p><p id="status" class="status" role="status">Загрузка…</p></header>
+<section><h2>Новый материал</h2><form id="item-form">
+<label>Название<input name="name" required maxlength="100" placeholder="Например, Спирт"></label>
+<label>Единица<select name="unit"><option>шт.</option><option>уп.</option><option>г</option><option>кг</option><option>мл</option><option>л</option><option>м</option></select></label>
+<label>Минимальный запас<input name="minimum" type="number" min="0" step="0.001" value="0" required></label><button>Добавить</button>
+</form><p id="item-message" class="message" role="status"></p></section>
+<section><h2>Остатки</h2><form id="search-form"><label>Поиск по названию или ID<input id="search" placeholder="Название или идентификатор"></label><button>Найти</button><button type="button" class="secondary" id="refresh">Показать все / обновить</button></form><p id="stock-message" class="message" role="status"></p>
+<div class="scroll"><table><thead><tr><th>ID</th><th>Материал</th><th>Ед.</th><th>Остаток</th><th>Минимум</th><th>Состояние</th></tr></thead><tbody id="items"></tbody></table></div>
+<form id="minimum-form"><label>Материал<select name="item_id" class="material-select" required></select></label><label>Новый минимум<input name="minimum" type="number" min="0" step="0.001" required></label><button>Изменить минимум</button></form><p id="minimum-message" class="message" role="status"></p></section>
+<section><h2>Поступление или выдача</h2><p class="hint">Штуки и упаковки — целые числа. Для остальных единиц допустимы три знака после запятой.</p><form id="movement-form">
+<label>Материал<select name="item_id" class="material-select" required></select></label><label>Операция<select name="kind"><option value="receipt">Поступление</option><option value="issue">Выдача</option></select></label>
+<label>Количество<input name="quantity" type="number" min="0.001" step="0.001" required></label><label>Источник / получатель или работа<input name="basis" maxlength="300" required></label><label>Комментарий<input name="comment" maxlength="1000"></label><button>Зарегистрировать</button></form><p id="movement-message" class="message" role="status"></p></section>
+<section><h2>История движения</h2><form id="history-form"><label>Материал<select name="item_id" class="material-select" data-all="true"><option value="">Все материалы</option></select></label><label>С даты<input name="start" type="date"></label><label>По дату<input name="end" type="date"></label><button>Показать историю</button></form><p class="hint">Даты включаются целиком. Время отображается по Москве.</p><p id="history-message" class="message" role="status"></p><div id="history" class="scroll"></div></section>
+<section id="report-section"><h2>Отчёт о движении</h2><form id="report-form"><label>Материал<select name="item_id" class="material-select" required></select></label><label>С даты<input name="start" type="date" required></label><label>По дату<input name="end" type="date" required></label><button>Сформировать отчёт</button></form><p id="report-message" class="message" role="status"></p><div id="report"></div><button type="button" id="download-report" hidden>Скачать отчёт JSON</button></section>
+<script>
+'use strict';
+const $=s=>document.querySelector(s);
+const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num=v=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3}).format(v);
+const when=v=>new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'medium',timeZone:'Europe/Moscow'}).format(new Date(v));
+let materials=[], currentReport=null;
+function message(id,text,error=false){const el=$(id);el.textContent=text;el.className='message '+(error?'error':'success');}
+async function api(path,method='GET',body){
+ let response;
+ try{response=await fetch('/api'+path,{method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(15000)});}
+ catch(e){throw new Error(method==='GET'?'Нет ответа от сервера. Проверьте соединение и повторите загрузку.':'Ответ сервера не получен. Перед повтором проверьте историю и остаток: операция могла сохраниться.');}
+ let data;try{data=await response.json();}catch(e){throw new Error('Сервер вернул неожиданный ответ. Проверьте состояние сервисов; перед повтором операции проверьте историю.');}
+ if(!response.ok){const detail=data.detail;throw new Error(Array.isArray(detail)?detail.map(x=>`${x.loc.slice(1).join('.')}: ${x.msg}`).join('\n'):detail||'Ошибка сервера');}
+ return data;
+}
+function params(form){return new URLSearchParams([...new FormData(form)].filter(([k,v])=>v!==''));}
+function populate(){document.querySelectorAll('.material-select').forEach(el=>{const selected=el.value;el.innerHTML=(el.dataset.all?'<option value="">Все материалы</option>':'<option value="" disabled>Выберите материал</option>')+materials.map(x=>`<option value="${x.id}">#${x.id} · ${esc(x.name)} (${esc(x.unit)})</option>`).join('');if([...el.options].some(o=>o.value===selected))el.value=selected;});}
+async function loadStock(){const query=$('#search').value.trim();const rows=await api('/items'+(query?'?q='+encodeURIComponent(query):''));$('#items').innerHTML=rows.map(x=>`<tr class="${x.low_stock?'low':''}"><td>${x.id}</td><td>${esc(x.name)}</td><td>${esc(x.unit)}</td><td>${num(x.quantity)}</td><td>${num(x.minimum)}</td><td>${x.low_stock?`<span class="badge">Дефицит ${num(x.deficit)}</span>`:'Достаточно'}</td></tr>`).join('')||'<tr><td colspan="6">Материалы не найдены</td></tr>';}
+function operationsTable(rows){if(!rows.length)return '<p>Операций за выбранный период нет.</p>';return '<table><thead><tr><th>Время (Москва)</th><th>Материал</th><th>Операция</th><th>Количество</th><th>Основание</th><th>Комментарий</th><th>ID операции</th></tr></thead><tbody>'+rows.map(op=>{const m=materials.find(x=>x.id===op.item_id);return `<tr><td>${esc(when(op.timestamp))}</td><td>${esc(m?m.name:'#'+op.item_id)}</td><td>${op.kind==='receipt'?'Поступление':'Выдача'}</td><td>${num(op.quantity)} ${esc(m?.unit||'')}</td><td>${esc(op.basis)}</td><td>${esc(op.comment)}</td><td><small>${esc(op.id)}</small></td></tr>`;}).join('')+'</tbody></table>';}
+async function loadHistory(){const rows=await api('/operations?'+params($('#history-form')));$('#history').innerHTML=operationsTable(rows);}
+function clearReport(){currentReport=null;$('#report').innerHTML='';$('#download-report').hidden=true;message('#report-message','');}
+async function refresh(){materials=await api('/items');populate();await loadStock();await loadHistory();$('#status').textContent='Данные загружены · '+when(new Date().toISOString())+' (Москва)';}
+function bind(id,msg,handler){$(id).addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget,button=form.querySelector('button');button.disabled=true;message(msg,'');try{await handler(form);}catch(err){message(msg,err.message,true);}finally{button.disabled=false;}});}
+async function afterWrite(){clearReport();try{await refresh();}catch(err){$('#status').textContent='Операция сохранена, но обновить отображение не удалось. Нажмите «Показать все / обновить». '+err.message;}}
+bind('#item-form','#item-message',async form=>{const f=new FormData(form);const row=await api('/items','POST',{name:f.get('name'),unit:f.get('unit'),minimum:f.get('minimum')});form.reset();message('#item-message','Создан материал: '+row.name);await afterWrite();});
+bind('#minimum-form','#minimum-message',async form=>{const f=new FormData(form);const row=await api('/items/'+f.get('item_id')+'/minimum','PATCH',{minimum:f.get('minimum')});message('#minimum-message',`Минимум для «${row.name}»: ${num(row.minimum)} ${row.unit}`);await afterWrite();});
+bind('#movement-form','#movement-message',async form=>{const f=new FormData(form);const result=await api('/operations','POST',{item_id:Number(f.get('item_id')),kind:f.get('kind'),quantity:f.get('quantity'),basis:f.get('basis'),comment:f.get('comment')});form.elements.quantity.value='';message('#movement-message',`${result.operation.kind==='receipt'?'Поступление':'Выдача'} сохранено. Остаток: ${num(result.item.quantity)} ${result.item.unit}. ID: ${result.operation.id}`);await afterWrite();});
+bind('#search-form','#stock-message',async()=>{await loadStock();});
+bind('#history-form','#history-message',async()=>{await loadHistory();});
+bind('#report-form','#report-message',async form=>{clearReport();const r=await api('/report?'+params(form));currentReport=r;$('#report').innerHTML=`<h3>${esc(r.name)} · ${esc(r.unit)}</h3><p>Период: ${esc(r.start)} — ${esc(r.end)}, обе даты включены. Часовой пояс: ${esc(r.timezone)}.</p><div class="metrics">${[['Начальный остаток',r.opening],['Поступления',r.receipts],['Выдачи',r.issues],['Конечный остаток',r.closing]].map(([label,value])=>`<div class="metric">${label}<strong>${num(value)} ${esc(r.unit)}</strong></div>`).join('')}</div><div class="scroll">${operationsTable(r.operations)}</div>`;$('#download-report').hidden=false;});
+$('#report-form').addEventListener('change',clearReport);
+$('#refresh').addEventListener('click',async()=>{message('#stock-message','');$('#search').value='';try{await refresh();}catch(e){message('#stock-message',e.message,true);}});
+$('#download-report').addEventListener('click',()=>{if(!currentReport)return;const url=URL.createObjectURL(new Blob([JSON.stringify(currentReport,null,2)],{type:'application/json;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=`LabStock_report_${currentReport.item_id}_${currentReport.start}_${currentReport.end}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+$('#report-form').elements.start.value=today;$('#report-form').elements.end.value=today;
+refresh().catch(e=>{$('#status').textContent='Не удалось загрузить данные';message('#stock-message',e.message,true);});
+</script>
+</body>
+</html>
